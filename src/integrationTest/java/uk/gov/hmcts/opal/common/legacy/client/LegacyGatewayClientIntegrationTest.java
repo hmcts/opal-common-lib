@@ -52,7 +52,6 @@ class LegacyGatewayClientIntegrationTest {
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
         registry.add("legacy-gateway.url", () -> wireMockServer.baseUrl() + "/opal");
-        registry.add("legacy-gateway.feign-enabled", () -> "true");
         registry.add("legacy-gateway.username", () -> "user");
         registry.add("legacy-gateway.password", () -> "password");
     }

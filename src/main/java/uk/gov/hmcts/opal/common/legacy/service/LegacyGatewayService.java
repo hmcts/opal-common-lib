@@ -11,15 +11,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.core.JacksonException;
 import uk.gov.hmcts.opal.common.dto.ToJsonString;
 import uk.gov.hmcts.opal.common.legacy.client.LegacyGatewayClient;
@@ -27,8 +24,7 @@ import uk.gov.hmcts.opal.common.legacy.config.LegacyGatewayProperties;
 import uk.gov.hmcts.opal.common.xml.XmlUtil;
 
 /**
- * Supports the existing RestClient path while consumers migrate explicitly to Feign.
- * Consumers using Feign must enable {@code legacy-gateway.feign-enabled} to register the client.
+ * Sends requests through the Legacy Feign client, registered when a gateway URL is configured.
  */
 @Slf4j(topic = "opal.LegacyGatewayService")
 public class LegacyGatewayService implements GatewayService {
@@ -36,36 +32,11 @@ public class LegacyGatewayService implements GatewayService {
     public static final String ACTION_TYPE = "actionType";
 
     protected final LegacyGatewayProperties gatewayProperties;
-    private final GatewayTransport transport;
-
-    public LegacyGatewayService(LegacyGatewayProperties gatewayProperties, RestClient restClient) {
-        this.gatewayProperties = gatewayProperties;
-        this.transport = (actionType, authorization, request) -> {
-            UriComponentsBuilder builder = UriComponentsBuilder.fromUriString("")
-                .queryParam(ACTION_TYPE, actionType);
-
-            return restClient.post()
-                .uri(gatewayProperties.getUrl() + builder.toUriString())
-                .header("AUTHORIZATION", authorization)
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_XML)
-                .body(request)
-                .retrieve().toEntity(String.class);
-        };
-    }
+    private final LegacyGatewayClient gatewayClient;
 
     public LegacyGatewayService(LegacyGatewayProperties gatewayProperties, LegacyGatewayClient gatewayClient) {
         this.gatewayProperties = gatewayProperties;
-        this.transport = (actionType, authorization, request) -> {
-            try {
-                return gatewayClient.post(actionType, authorization, request);
-            } catch (FeignException exception) {
-                if (exception.status() >= 300 && exception.status() < 400) {
-                    return toRedirectResponse(exception);
-                }
-                throw toRestClientException(exception);
-            }
-        };
+        this.gatewayClient = gatewayClient;
     }
 
     @SuppressWarnings("unchecked")
@@ -105,8 +76,17 @@ public class LegacyGatewayService implements GatewayService {
 
         log.info("postToGateway: POST to Gateway: {}?{}={}", gatewayProperties.getUrl(), ACTION_TYPE, actionType);
 
-        ResponseEntity<String> response = transport.post(actionType,
-            encodeBasic(gatewayProperties.getUsername(), gatewayProperties.getPassword()), request);
+        ResponseEntity<String> response;
+        try {
+            response = gatewayClient.post(actionType,
+                encodeBasic(gatewayProperties.getUsername(), gatewayProperties.getPassword()), request);
+        } catch (FeignException exception) {
+            if (exception.status() >= 300 && exception.status() < 400) {
+                response = toRedirectResponse(exception);
+            } else {
+                throw toSpringException(exception);
+            }
+        }
         return extractResponse(response, responseType, responseSchemaFile);
     }
 
@@ -150,7 +130,7 @@ public class LegacyGatewayService implements GatewayService {
             .getBytes(StandardCharsets.UTF_8));
     }
 
-    private RuntimeException toRestClientException(FeignException exception) {
+    private RuntimeException toSpringException(FeignException exception) {
         int rawStatus = exception.status();
         if (rawStatus <= 0) {
             IOException cause = exception.getCause() instanceof IOException io ? io : new IOException(exception);
@@ -192,15 +172,5 @@ public class LegacyGatewayService implements GatewayService {
             buffer.get(bytes);
             return bytes;
         }).orElseGet(() -> new byte[0]);
-    }
-
-    /**
-     * Keeps the existing RestClient path and opt-in Feign path behind the same request contract during migration.
-     * Remove this bridge once all consumers use Feign.
-     */
-    @FunctionalInterface
-    private interface GatewayTransport {
-
-        ResponseEntity<String> post(String actionType, String authorization, Object request);
     }
 }

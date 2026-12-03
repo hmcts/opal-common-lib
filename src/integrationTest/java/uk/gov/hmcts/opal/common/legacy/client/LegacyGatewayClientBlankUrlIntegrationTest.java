@@ -12,20 +12,19 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestConstructor;
 
-@SpringBootTest(classes = LegacyGatewayClientDisabledIntegrationTest.TestApplication.class,
-    properties = "legacy-gateway.url=http://legacy.test/opal")
+@SpringBootTest(classes = LegacyGatewayClientBlankUrlIntegrationTest.TestApplication.class,
+    properties = "legacy-gateway.url=   ")
 @TestConstructor(autowireMode = ALL)
-class LegacyGatewayClientDisabledIntegrationTest {
+class LegacyGatewayClientBlankUrlIntegrationTest {
 
     private final ApplicationContext context;
 
-    LegacyGatewayClientDisabledIntegrationTest(ApplicationContext context) {
+    LegacyGatewayClientBlankUrlIntegrationTest(ApplicationContext context) {
         this.context = context;
     }
 
-    // During migration, a Legacy URL alone must not enable Feign in existing consumers.
     @Test
-    void doesNotRegisterClientWithoutOptIn() {
+    void doesNotRegisterClientWhenUrlIsBlank() {
         assertThat(context.getBeansOfType(LegacyGatewayClient.class)).isEmpty();
     }
 

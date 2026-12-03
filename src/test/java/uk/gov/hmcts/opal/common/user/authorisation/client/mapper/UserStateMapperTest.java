@@ -1,6 +1,8 @@
 package uk.gov.hmcts.opal.common.user.authorisation.client.mapper;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mapstruct.factory.Mappers;
 import uk.gov.hmcts.opal.common.user.authorisation.client.dto.BusinessUnitUserDto;
 import uk.gov.hmcts.opal.common.user.authorisation.client.dto.BusinessUnitUserV2Dto;
@@ -25,6 +27,7 @@ import java.util.Set;
 import static java.util.stream.Collectors.toSet;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UserStateMapperTest {
 
@@ -285,6 +288,27 @@ class UserStateMapperTest {
                 Domain.CONFISCATION, confiscationDomainBusinessUnitUsers
             ))
             .build();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "CREATE_MANAGE_DRAFT_CASEFILES, Create and Manage Draft Casefiles",
+        "CHECK_VALIDATE_DRAFT_CASEFILES, Check and validate draft Casefiles",
+        "PUBLISH_FIXED_PENALTIES, Publish Fixed Penalties"
+    })
+    void toUserStateV2RetainsCasefileAndFixedPenaltyPermissions(String code, String name) {
+        UserStateV2Dto dto = createUserStateV2Dto();
+        dto.setDomains(Map.of(Domain.FINES, DomainV2Dto.builder()
+            .businessUnitUsers(List.of(new BusinessUnitUserV2Dto(
+                "bu-user-101", (short) 101, List.of(new PermissionV2Dto(code, name)))))
+            .build()));
+
+        UserStateV2 mapped = userStateMapper.toUserStateV2(dto);
+        PermissionV2 expected = PermissionV2.valueOf(code);
+
+        assertEquals(Set.of(expected), mapped.getDomainBusinessUnitUsers(Domain.FINES)
+            .getBusinessUnitUsers().iterator().next().getPermissions());
+        assertTrue(mapped.hasBusinessUnitUserWithAnyPermission((short) 101, expected));
     }
 
     private UserStateV2Dto createUserStateV2Dto() {

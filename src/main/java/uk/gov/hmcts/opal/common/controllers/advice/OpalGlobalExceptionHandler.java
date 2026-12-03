@@ -115,14 +115,14 @@ public class OpalGlobalExceptionHandler {
         HttpMediaTypeNotAcceptableException ex) {
 
         ProblemDetail problemDetail = createProblemDetail(
-            HttpStatus.BAD_REQUEST,
-            "Invalid/Unsupported Media Type",
+            HttpStatus.NOT_ACCEPTABLE,
+            "Not Acceptable",
             "The requested media type cannot be produced by the server",
             "not-acceptable",
             false,
             ex
         );
-        return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+        return responseWithProblemDetail(HttpStatus.NOT_ACCEPTABLE, problemDetail);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

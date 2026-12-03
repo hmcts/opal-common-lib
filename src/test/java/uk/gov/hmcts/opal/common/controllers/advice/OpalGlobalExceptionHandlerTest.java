@@ -7,6 +7,10 @@ import feign.Response;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.QueryTimeoutException;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.hibernate.PropertyValueException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
@@ -21,6 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.security.access.AccessDeniedException;
@@ -29,8 +34,10 @@ import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import uk.gov.hmcts.opal.common.exception.DownstreamServiceUnavailableException;
 import uk.gov.hmcts.opal.common.exception.OpalApiException;
@@ -41,10 +48,12 @@ import java.lang.reflect.Method;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 
@@ -94,8 +103,10 @@ class OpalGlobalExceptionHandlerTest {
             "sample",
             new org.springframework.core.MethodParameter(method, 0),
             new NumberFormatException("bad"));
-        assertProblem(handler.handleMethodArgumentTypeMismatchException(typeMismatch), HttpStatus.BAD_REQUEST,
-                      "Bad Request", "type-mismatch", false);
+        var rejectedParameter = handler.handleMethodArgumentTypeMismatchException(typeMismatch);
+        assertProblem(rejectedParameter, HttpStatus.BAD_REQUEST, "Bad Request", "type-mismatch", false);
+        assertEquals("Invalid value for parameter \"sample\"",
+            rejectedParameter.getBody().getProperties().get("reason"));
 
         HttpInputMessage inputMessage = mock(HttpInputMessage.class);
         assertProblem(handler.handleHttpMessageNotReadableException(new HttpMessageNotReadableException("bad",
@@ -103,6 +114,45 @@ class OpalGlobalExceptionHandlerTest {
                       HttpStatus.BAD_REQUEST, "Bad Request", "message-not-readable", false);
         assertProblem(handler.handleHttpMediaTypeNotSupportedException(new HttpMediaTypeNotSupportedException("bad")),
                       HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "unsupported-media-type", false);
+    }
+
+    @Test
+    void handleConstraintViolation_returnsBadRequestForControllerParameters() throws Exception {
+        ValidationController controller = new ValidationController();
+        Method method = ValidationController.class.getMethod("read", List.class);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            var violations = factory.getValidator().forExecutables()
+                .validateParameters(controller, method, new Object[]{List.of()});
+            assertFalse(violations.isEmpty());
+            var exception = new jakarta.validation.ConstraintViolationException(violations);
+
+            var response = handler.handleConstraintViolationException(exception, requestFor(controller, method));
+
+            assertProblem(response, HttpStatus.BAD_REQUEST, "Bad Request", "constraint-violation", false);
+            assertEquals("Invalid request parameter value", response.getBody().getDetail());
+        }
+    }
+
+    @Test
+    void handleConstraintViolation_keepsReturnAndInternalFailuresAsServerErrors() throws Exception {
+        ValidationController controller = new ValidationController();
+        Method read = ValidationController.class.getMethod("read", List.class);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator().forExecutables();
+            var returnViolations = validator.validateReturnValue(controller, read, null);
+            assertFalse(returnViolations.isEmpty());
+            assertProblem(handler.handleConstraintViolationException(
+                new jakarta.validation.ConstraintViolationException(returnViolations), requestFor(controller, read)),
+                HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", "constraint-violation", false);
+
+            ValidationService service = new ValidationService();
+            Method validate = ValidationService.class.getMethod("validate", List.class);
+            var serviceViolations = validator.validateParameters(service, validate, new Object[]{List.of()});
+            assertFalse(serviceViolations.isEmpty());
+            assertProblem(handler.handleConstraintViolationException(
+                new jakarta.validation.ConstraintViolationException(serviceViolations), requestFor(controller, read)),
+                HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", "constraint-violation", false);
+        }
     }
 
     @Test
@@ -262,6 +312,25 @@ class OpalGlobalExceptionHandlerTest {
             .build();
 
         return FeignException.errorStatus("GET /test", response);
+    }
+
+    private static MockHttpServletRequest requestFor(Object controller, Method method) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE, new HandlerMethod(controller, method));
+        return request;
+    }
+
+    static class ValidationController {
+        @NotNull
+        public String read(@Size(min = 1) List<String> categories) {
+            return String.join(",", categories);
+        }
+    }
+
+    static class ValidationService {
+        public int validate(@Size(min = 1) List<String> values) {
+            return values.size();
+        }
     }
 
     static class TestMissingHeaderClass {

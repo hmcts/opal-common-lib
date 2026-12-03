@@ -5,6 +5,8 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.QueryTimeoutException;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.LazyInitializationException;
@@ -29,8 +31,10 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import uk.gov.hmcts.opal.common.contentdigest.InvalidContentDigestException;
 import uk.gov.hmcts.opal.common.exception.DownstreamServiceUnavailableException;
@@ -135,10 +139,28 @@ public class OpalGlobalExceptionHandler {
             "Invalid parameter value format",
             "type-mismatch",
             false,
-            ex
+            null
         );
-        problemDetail.setProperty("reason", ex.getMessage());
+        problemDetail.setProperty("reason", "Invalid value for parameter \"%s\"".formatted(ex.getName()));
         return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+    }
+
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    public ResponseEntity<ProblemDetail> handleConstraintViolationException(
+        jakarta.validation.ConstraintViolationException ex, HttpServletRequest request) {
+
+        Object matchedHandler = request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE);
+        Set<ConstraintViolation<?>> violations = ex.getConstraintViolations();
+        boolean invalidRequest = matchedHandler instanceof HandlerMethod handler
+            && violations != null && !violations.isEmpty()
+            && violations.stream().allMatch(violation -> violation.getExecutableParameters() != null
+                && handler.getBeanType().isAssignableFrom(violation.getRootBeanClass()));
+
+        HttpStatus status = invalidRequest ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
+        String detail = invalidRequest ? "Invalid request parameter value" : "An unexpected validation error occurred";
+        ProblemDetail problemDetail = createProblemDetail(status, status.getReasonPhrase(), detail,
+            "constraint-violation", false, null);
+        return responseWithProblemDetail(status, problemDetail);
     }
 
     @ExceptionHandler(PropertyValueException.class)

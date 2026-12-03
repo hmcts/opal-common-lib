@@ -85,7 +85,7 @@ class OpalGlobalExceptionHandlerTest {
     void handleCommonRequestErrors_areNonRetriable() throws Exception {
         ResponseEntity<ProblemDetail> notAcceptable = handler.handleHttpMediaTypeNotAcceptableException(
             new HttpMediaTypeNotAcceptableException("nope"));
-        assertProblem(notAcceptable, HttpStatus.BAD_REQUEST, "Invalid/Unsupported Media Type", "not-acceptable", false);
+        assertProblem(notAcceptable, HttpStatus.NOT_ACCEPTABLE, "Not Acceptable", "not-acceptable", false);
 
         Method method = OpalGlobalExceptionHandlerTest.class.getMethod("sampleMethod", Integer.class);
         MethodArgumentTypeMismatchException typeMismatch = new MethodArgumentTypeMismatchException(

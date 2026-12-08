@@ -1,5 +1,8 @@
 package uk.gov.hmcts.opal.common.controllers.advice;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import feign.FeignException;
 import feign.Request;
 import feign.RequestTemplate;
@@ -14,6 +17,8 @@ import jakarta.validation.constraints.Size;
 import org.hibernate.PropertyValueException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -25,13 +30,17 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.method.HandlerMethod;
@@ -55,6 +64,7 @@ import java.util.NoSuchElementException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 
 class OpalGlobalExceptionHandlerTest {
@@ -167,8 +177,6 @@ class OpalGlobalExceptionHandlerTest {
 
     @Test
     void handleTimeoutAndTransientDatabaseErrors_areRetriable() {
-        assertProblem(handler.handleServletExceptions(new QueryTimeoutException("timeout", null, null)),
-                      HttpStatus.REQUEST_TIMEOUT, "Request Timeout", "query-timeout", true);
         assertProblem(handler.handleSqlException(new SQLException("connect", "08001")),
                       HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", "database-unavailable", true);
         assertProblem(handler.handleDataAccessResourceFailureException(new DataAccessResourceFailureException("down")),
@@ -183,6 +191,83 @@ class OpalGlobalExceptionHandlerTest {
         JpaSystemException jpa = new JpaSystemException(new RuntimeException(new SQLException("serial", "40001")));
         assertProblem(handler.handleJpaSystemException(jpa), HttpStatus.INTERNAL_SERVER_ERROR,
                       OpalGlobalExceptionHandler.INTERNAL_SERVER_ERROR, "jpa-system-error", true);
+    }
+
+    @Test
+    void databaseReportedCancellationRequiresCheckingStateBeforeRetryingAWrite() {
+        var failure = new SQLException("Synthetic database error", "57014");
+        var timeout = new org.springframework.dao.QueryTimeoutException("Synthetic timeout", failure);
+        assertProblem(handler.handleQueryTimeoutException(timeout, new MockHttpServletRequest("GET", "/resource")),
+                      HttpStatus.REQUEST_TIMEOUT, "Request Timeout", "query-timeout", true);
+        var post = new MockHttpServletRequest("POST", "/resource");
+        assertProblem(handler.handleQueryTimeoutException(new QueryTimeoutException("timeout", null, null), post),
+                      HttpStatus.REQUEST_TIMEOUT, "Request Timeout", "query-timeout", true);
+        var response = handler.handleQueryTimeoutException(timeout, post);
+        assertProblem(response, HttpStatus.REQUEST_TIMEOUT, "Request Timeout", "query-timeout", false);
+        assertEquals("The database operation timed out. Check the current state before retrying the request.",
+                     response.getBody().getDetail());
+    }
+
+    @Test
+    void uncategorizedSqlExceptionHasSafeGenericResponse() {
+        var failure = new UncategorizedSQLException("Synthetic database task", "Synthetic SQL",
+            new SQLException("Synthetic database value", "P0001"));
+        var response = handler.handleUncategorizedSqlException(failure);
+        assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, OpalGlobalExceptionHandler.INTERNAL_SERVER_ERROR,
+                      "database-error", false);
+        assertFalse(response.getBody().toString().contains("Synthetic"));
+    }
+
+    @Test
+    void handleMethodArgumentNotValid_returnsSchemaValidationProblem() throws NoSuchMethodException {
+        Method method = String.class.getMethod("contains", CharSequence.class);
+        var exception = new MethodArgumentNotValidException(
+            new MethodParameter(method, 0), new BeanPropertyBindingResult(new Object(), "request"));
+        assertProblem(handler.handleMethodArgumentNotValidException(exception), HttpStatus.BAD_REQUEST, "Bad Request",
+                      "json-schema-validation", false);
+    }
+
+    @Test
+    void newExceptionHandlersDoNotExposeRejectedValuesOrDriverDetails() throws NoSuchMethodException {
+        String internalDetail = "synthetic_internal_detail";
+        Method method = String.class.getMethod("contains", CharSequence.class);
+        var errors = new BeanPropertyBindingResult(new Object(), "request");
+        errors.addError(new FieldError("request", "field", internalDetail, false, null, null, internalDetail));
+        var invalidBody = new MethodArgumentNotValidException(new MethodParameter(method, 0), errors);
+        var sqlFailure = new UncategorizedSQLException(internalDetail, internalDetail,
+            new SQLException(internalDetail, "P0001"));
+        var timeout = new org.springframework.dao.QueryTimeoutException(internalDetail,
+            new SQLException(internalDetail, "57014"));
+
+        var logger = (Logger) LoggerFactory.getLogger("opal.OpalGlobalExceptionHandler");
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var problems = List.of(
+                handler.handleMethodArgumentNotValidException(invalidBody),
+                handler.handleUncategorizedSqlException(sqlFailure),
+                handler.handleQueryTimeoutException(timeout, new MockHttpServletRequest("POST", "/resource"))
+            );
+            for (ResponseEntity<ProblemDetail> response : problems) {
+                var body = response.getBody();
+                assertNotNull(body);
+                assertNotNull(body.getProperties().get("operation_id"));
+                assertFalse(body.toString().contains(internalDetail));
+                assertFalse(body.getDetail().contains("P0001"));
+                assertFalse(body.getDetail().contains("57014"));
+                assertFalse(body.getProperties().containsValue("P0001"));
+                assertFalse(body.getProperties().containsValue("57014"));
+            }
+            assertFalse(appender.list.isEmpty());
+            for (ILoggingEvent event : appender.list) {
+                assertFalse(event.getFormattedMessage().contains(internalDetail));
+                assertNull(event.getThrowableProxy());
+            }
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

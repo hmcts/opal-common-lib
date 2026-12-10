@@ -48,7 +48,6 @@ public class UserStateClientService {
             UserStateV2Dto userStateDto = userClient.getUserState(CURRENT_USER_ID);
             UserStateV2 userState = userStateMapper.toUserStateV2(userStateDto);
 
-            log.debug(":getUserState: Mapped UserState for userId 0: {}", userState);
             return Optional.of(userState);
 
         } catch (FeignException e) {

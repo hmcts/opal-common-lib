@@ -2,6 +2,7 @@ package uk.gov.hmcts.opal.common.spring.security;
 
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitType;
 import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitUser;
 import uk.gov.hmcts.opal.common.user.authorisation.model.Domain;
 import uk.gov.hmcts.opal.common.user.authorisation.model.DomainBusinessUnitUsers;
@@ -28,6 +29,15 @@ public final class OpalAuthenticationTestUtil {
             .businessUnitUserId("business-unit-user-" + businessUnitId)
             .businessUnitId(businessUnitId)
             .permissions(permissions(permissionNames))
+            .build();
+    }
+
+    public static BusinessUnitUser adminBusinessUnit(short businessUnitId, String... permissionNames) {
+        return BusinessUnitUser.builder()
+            .businessUnitUserId("business-unit-user-" + businessUnitId)
+            .businessUnitId(businessUnitId)
+            .permissions(permissions(permissionNames))
+            .businessUnitType(BusinessUnitType.ADMIN)
             .build();
     }
 

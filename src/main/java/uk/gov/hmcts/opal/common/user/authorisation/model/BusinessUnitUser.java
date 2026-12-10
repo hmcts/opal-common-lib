@@ -1,6 +1,7 @@
 package uk.gov.hmcts.opal.common.user.authorisation.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Data;
@@ -29,14 +30,20 @@ public class BusinessUnitUser {
     @NonNull
     Set<Permission> permissions;
 
+    @JsonProperty("business_unit_type")
+    @NonNull
+    BusinessUnitType businessUnitType;
+
     @JsonCreator
     public BusinessUnitUser(@JsonProperty("business_unit_user_id") String businessUnitUserId,
                             @JsonProperty("business_unit_id") Short businessUnitId,
-                            @JsonProperty("permissions") Set<Permission> permissions) {
+                            @JsonProperty("permissions") Set<Permission> permissions,
+                            @JsonProperty("business_unit_type") BusinessUnitType businessUnitType) {
 
         this.businessUnitUserId = businessUnitUserId;
         this.businessUnitId = businessUnitId;
         this.permissions = permissions;
+        this.businessUnitType = businessUnitType;
     }
 
     public boolean hasPermission(PermissionDescriptor reqPermission) {
@@ -63,9 +70,14 @@ public class BusinessUnitUser {
         return businessUnitIds.contains(this.businessUnitId);
     }
 
+    @JsonIgnore
+    public boolean isAdminBusinessUnit() {
+        return businessUnitType == BusinessUnitType.ADMIN;
+    }
+
     public static class DeveloperBusinessUnitUser extends BusinessUnitUser {
         DeveloperBusinessUnitUser() {
-            super("", Short.MAX_VALUE, Collections.emptySet());
+            super("", Short.MAX_VALUE, Collections.emptySet(), BusinessUnitType.AREA);
         }
 
         @Override

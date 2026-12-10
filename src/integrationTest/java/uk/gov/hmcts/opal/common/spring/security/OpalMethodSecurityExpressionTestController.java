@@ -27,4 +27,9 @@ public class OpalMethodSecurityExpressionTestController {
     public String getBusinessUnitPermissionProtected(@PathVariable String businessUnitId) {
         return testService.requiresPermissionInBusinessUnit(businessUnitId);
     }
+
+    @GetMapping("/test/admin-business-unit")
+    public String getAdminBusinessUnitPermissionProtected() {
+        return testService.requiresPermissionInAdminBusinessUnit();
+    }
 }

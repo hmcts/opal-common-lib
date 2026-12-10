@@ -114,4 +114,37 @@ class OpalMethodSecurityExpressionRootTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("Authentication object is not of type OpalJwtAuthenticationToken");
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void hasPermissionInAdminBusinessUnit_returnsTokenPermissionResult(boolean expectedResult) {
+        var token = mock(OpalJwtAuthenticationToken.class);
+        var root = new OpalMethodSecurityExpressionRoot(() -> token, methodInvocation);
+
+        when(token.hasPermissionInAdminBusinessUnit(PERMISSION)).thenReturn(expectedResult);
+        assertThat(root.hasPermissionInAdminBusinessUnit(PERMISSION)).isEqualTo(expectedResult);
+        verify(token).hasPermissionInAdminBusinessUnit(PERMISSION);
+    }
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_throwsWhenAuthenticationIsNull() {
+        var root = new OpalMethodSecurityExpressionRoot(() -> null, methodInvocation);
+
+        assertThatThrownBy(() -> root.hasPermissionInAdminBusinessUnit(PERMISSION))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Authentication object cannot be null");
+    }
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_throwsWhenAuthenticationIsWrongType() {
+        var root = new OpalMethodSecurityExpressionRoot(
+            () -> new TestingAuthenticationToken("hello", "world"),
+            methodInvocation
+        );
+
+        assertThatThrownBy(() -> root.hasPermissionInAdminBusinessUnit(BUSINESS_UNIT))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("Authentication object is not of type OpalJwtAuthenticationToken");
+    }
+
 }

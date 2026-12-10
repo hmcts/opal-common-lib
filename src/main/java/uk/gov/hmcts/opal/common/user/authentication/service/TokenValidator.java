@@ -31,7 +31,7 @@ public class TokenValidator {
                                         AuthProviderConfigurationProperties providerConfig,
                                         AuthConfigurationProperties configuration
     ) {
-        log.debug("Validating JWT: {}", accessToken);
+        log.debug("Validating JWT");
 
         var keySelector = new JWSVerificationKeySelector<>(
             JWSAlgorithm.RS256,

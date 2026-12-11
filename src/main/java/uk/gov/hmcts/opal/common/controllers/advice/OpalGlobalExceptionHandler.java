@@ -5,6 +5,8 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.QueryTimeoutException;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.LazyInitializationException;
@@ -19,23 +21,28 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import uk.gov.hmcts.opal.common.contentdigest.InvalidContentDigestException;
 import uk.gov.hmcts.opal.common.exception.DownstreamServiceUnavailableException;
 import uk.gov.hmcts.opal.common.exception.OpalApiException;
 import uk.gov.hmcts.opal.common.launchdarkly.FeatureDisabledException;
+import uk.gov.hmcts.opal.common.logging.LogUtil;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
@@ -115,14 +122,14 @@ public class OpalGlobalExceptionHandler {
         HttpMediaTypeNotAcceptableException ex) {
 
         ProblemDetail problemDetail = createProblemDetail(
-            HttpStatus.BAD_REQUEST,
-            "Invalid/Unsupported Media Type",
+            HttpStatus.NOT_ACCEPTABLE,
+            "Not Acceptable",
             "The requested media type cannot be produced by the server",
             "not-acceptable",
             false,
             ex
         );
-        return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+        return responseWithProblemDetail(HttpStatus.NOT_ACCEPTABLE, problemDetail);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -135,10 +142,28 @@ public class OpalGlobalExceptionHandler {
             "Invalid parameter value format",
             "type-mismatch",
             false,
-            ex
+            null
         );
-        problemDetail.setProperty("reason", ex.getMessage());
+        problemDetail.setProperty("reason", "Invalid value for parameter \"%s\"".formatted(ex.getName()));
         return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+    }
+
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    public ResponseEntity<ProblemDetail> handleConstraintViolationException(
+        jakarta.validation.ConstraintViolationException ex, HttpServletRequest request) {
+
+        Object matchedHandler = request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE);
+        Set<ConstraintViolation<?>> violations = ex.getConstraintViolations();
+        boolean invalidRequest = matchedHandler instanceof HandlerMethod handler
+            && violations != null && !violations.isEmpty()
+            && violations.stream().allMatch(violation -> violation.getExecutableParameters() != null
+                && handler.getBeanType().isAssignableFrom(violation.getRootBeanClass()));
+
+        HttpStatus status = invalidRequest ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
+        String detail = invalidRequest ? "Invalid request parameter value" : "An unexpected validation error occurred";
+        ProblemDetail problemDetail = createProblemDetail(status, status.getReasonPhrase(), detail,
+            "constraint-violation", false, null);
+        return responseWithProblemDetail(status, problemDetail);
     }
 
     @ExceptionHandler(PropertyValueException.class)
@@ -179,8 +204,15 @@ public class OpalGlobalExceptionHandler {
             "The request body could not be read. It may be missing or invalid JSON.",
             "message-not-readable",
             false,
-            ex
+            null
         );
+        return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
+        ProblemDetail problemDetail = createProblemDetail(HttpStatus.BAD_REQUEST, "Bad Request",
+            "The request does not conform to the required JSON schema", "json-schema-validation", false, null);
         return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
     }
 
@@ -257,18 +289,6 @@ public class OpalGlobalExceptionHandler {
 
     @ExceptionHandler({ServletException.class, TransactionSystemException.class, PersistenceException.class})
     public ResponseEntity<ProblemDetail> handleServletExceptions(Exception ex) {
-        if (ex instanceof QueryTimeoutException) {
-            ProblemDetail problemDetail = createProblemDetail(
-                HttpStatus.REQUEST_TIMEOUT,
-                "Request Timeout",
-                "The request did not receive a response from the database within the timeout period",
-                "query-timeout",
-                true,
-                ex
-            );
-            return responseWithProblemDetail(HttpStatus.REQUEST_TIMEOUT, problemDetail);
-        }
-
         if (ex instanceof NoResourceFoundException nrfe) {
             ProblemDetail problemDetail = createProblemDetail(
                 HttpStatus.NOT_FOUND,
@@ -282,14 +302,16 @@ public class OpalGlobalExceptionHandler {
         }
 
         if (ex instanceof TransactionSystemException tse) {
-            boolean retriable = isTransientSqlState(sqlState(NestedExceptionUtils.getMostSpecificCause(tse)));
+            String state = sqlState(NestedExceptionUtils.getMostSpecificCause(tse));
+            boolean retriable = isTransientSqlState(state);
+            logSqlState(state);
             ProblemDetail problemDetail = createProblemDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Transaction Error",
                 "A transaction error occurred while processing your request",
                 "transaction-error",
                 retriable,
-                tse
+                null
             );
             return responseWithProblemDetail(HttpStatus.INTERNAL_SERVER_ERROR, problemDetail);
         }
@@ -305,8 +327,33 @@ public class OpalGlobalExceptionHandler {
         return responseWithProblemDetail(HttpStatus.INTERNAL_SERVER_ERROR, problemDetail);
     }
 
+    @ExceptionHandler({QueryTimeoutException.class, org.springframework.dao.QueryTimeoutException.class})
+    public ResponseEntity<ProblemDetail> handleQueryTimeoutException(
+        RuntimeException ex, HttpServletRequest request) {
+
+        String state = sqlState(NestedExceptionUtils.getMostSpecificCause(ex));
+        logSqlState(state);
+        boolean safeMethod = switch (request.getMethod()) {
+            case "GET", "HEAD", "OPTIONS", "TRACE" -> true;
+            default -> false;
+        };
+        boolean retriable = safeMethod || !"57014".equals(state);
+        String detail = retriable
+            ? "The request did not receive a response from the database within the timeout period"
+            : "The database operation timed out. Check the current state before retrying the request.";
+        ProblemDetail problemDetail = createProblemDetail(HttpStatus.REQUEST_TIMEOUT, "Request Timeout",
+            detail, "query-timeout", retriable, null);
+        return responseWithProblemDetail(HttpStatus.REQUEST_TIMEOUT, problemDetail);
+    }
+
+    @ExceptionHandler(UncategorizedSQLException.class)
+    public ResponseEntity<ProblemDetail> handleUncategorizedSqlException(UncategorizedSQLException ex) {
+        return handleSqlException(ex.getSQLException());
+    }
+
     @ExceptionHandler(SQLException.class)
     public ResponseEntity<ProblemDetail> handleSqlException(SQLException ex) {
+        logSqlState(ex.getSQLState());
         if (isConnectivitySqlException(ex)) {
             ProblemDetail problemDetail = createProblemDetail(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -314,7 +361,7 @@ public class OpalGlobalExceptionHandler {
                 DB_UNAVAILABLE_MESSAGE,
                 "database-unavailable",
                 true,
-                ex
+                null
             );
             return responseWithProblemDetail(HttpStatus.SERVICE_UNAVAILABLE, problemDetail);
         }
@@ -325,7 +372,7 @@ public class OpalGlobalExceptionHandler {
             "A database error occurred while processing your request",
             "database-error",
             false,
-            ex
+            null
         );
         return responseWithProblemDetail(HttpStatus.INTERNAL_SERVER_ERROR, problemDetail);
     }
@@ -334,13 +381,14 @@ public class OpalGlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleDataAccessResourceFailureException(
         DataAccessResourceFailureException ex) {
 
+        logSqlState(sqlState(NestedExceptionUtils.getMostSpecificCause(ex)));
         ProblemDetail problemDetail = createProblemDetail(
             HttpStatus.SERVICE_UNAVAILABLE,
             "Service Unavailable",
             DB_UNAVAILABLE_MESSAGE,
             "database-unavailable",
             true,
-            ex
+            null
         );
         return responseWithProblemDetail(HttpStatus.SERVICE_UNAVAILABLE, problemDetail);
     }
@@ -513,6 +561,12 @@ public class OpalGlobalExceptionHandler {
         }
 
         return null;
+    }
+
+    private static void logSqlState(String state) {
+        if (state != null && state.matches("[A-Z0-9]{5}")) {
+            log.warn("Database failure for operation {}. SQLSTATE: {}", LogUtil.getOrCreateOpalOperationId(), state);
+        }
     }
 
     private static boolean isTransientSqlState(String state) {

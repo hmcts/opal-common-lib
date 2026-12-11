@@ -5,6 +5,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitType;
 import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitUser;
 import uk.gov.hmcts.opal.common.user.authorisation.model.Domain;
 import uk.gov.hmcts.opal.common.user.authorisation.model.DomainBusinessUnitUsers;
@@ -144,6 +145,16 @@ class OpalJwtAuthenticationTokenTest {
         );
     }
 
+    private OpalJwtAuthenticationToken createTokenForMaintainenceDomain() {
+        return new OpalJwtAuthenticationToken(
+            createUserStateWithMultipleDomainData(),
+            Domain.MAINTENANCE,
+            createJwt(JWT_SUBJECT),
+            List.of(new SimpleGrantedAuthority("ROLE_USER")),
+            "details"
+        );
+    }
+
     private Jwt createJwt(String subject) {
         return new Jwt(
             "token-value",
@@ -175,6 +186,12 @@ class OpalJwtAuthenticationTokenTest {
             .permissionName("PERM_D")
             .build();
 
+        Permission permAdmin = Permission.builder()
+            .permissionId(5L)
+            .permissionName("PERM_ADMIN")
+            .build();
+
+
         BusinessUnitUser businessUnit101 = BusinessUnitUser.builder()
             .businessUnitUserId("bu-user-101")
             .businessUnitId((short) 101)
@@ -193,12 +210,23 @@ class OpalJwtAuthenticationTokenTest {
             .permissions(Set.of(permD))
             .build();
 
+        BusinessUnitUser businessUnitAdmin = BusinessUnitUser.builder()
+            .businessUnitUserId("bu-user-Admin")
+            .businessUnitId((short) 404)
+            .permissions(Set.of(permAdmin))
+            .businessUnitType(BusinessUnitType.ADMIN)
+            .build();
+
         DomainBusinessUnitUsers finesDomainBusinessUnitUsers = DomainBusinessUnitUsers.builder()
             .businessUnitUsers(List.of(businessUnit101, businessUnit202))
             .build();
 
         DomainBusinessUnitUsers confiscationDomainBusinessUnitUsers = DomainBusinessUnitUsers.builder()
             .businessUnitUsers(List.of(businessUnit303))
+            .build();
+
+        DomainBusinessUnitUsers maintenanceDomainBusinessUnitUsers = DomainBusinessUnitUsers.builder()
+            .businessUnitUsers(List.of(businessUnitAdmin))
             .build();
 
         return UserStateV2.builder()
@@ -210,7 +238,8 @@ class OpalJwtAuthenticationTokenTest {
             .cacheName("user-state-cache")
             .domains(Map.of(
                 Domain.FINES, finesDomainBusinessUnitUsers,
-                Domain.CONFISCATION, confiscationDomainBusinessUnitUsers
+                Domain.CONFISCATION, confiscationDomainBusinessUnitUsers,
+                Domain.MAINTENANCE, maintenanceDomainBusinessUnitUsers
             ))
             .build();
     }
@@ -383,12 +412,48 @@ class OpalJwtAuthenticationTokenTest {
         );
     }
 
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_String_ShouldReturnTrueWhenPermissionExists() {
+        // Arrange
+        OpalJwtAuthenticationToken authenticationToken = createTokenForMaintainenceDomain();
+
+        // Act
+        boolean permissionExistsString = authenticationToken.hasPermissionInAdminBusinessUnit("PERM_ADMIN");
+        boolean permissionExistsDescriptor = authenticationToken
+            .hasPermissionInAdminBusinessUnit(TestPermissionDescriptor.PERM_ADMIN);
+
+        //Assert
+        assertAll("permission-in-admin-business-unit positive checks",
+            () -> assertTrue(permissionExistsString),
+            () -> assertTrue(permissionExistsDescriptor)
+        );
+    }
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_String_ShouldReturnFalseWhenPermissionDoesNotExists() {
+        // Arrange
+        OpalJwtAuthenticationToken authenticationToken = createToken();
+
+        // Act
+        boolean permissionExistsString = authenticationToken.hasPermissionInAdminBusinessUnit("PERM_ADMIN");
+        boolean permissionExistsDescriptor = authenticationToken
+            .hasPermissionInAdminBusinessUnit(TestPermissionDescriptor.PERM_ADMIN);
+
+        //Assert
+        assertAll("permission-in-admin-business-unit negative checks",
+            () -> assertFalse(permissionExistsString),
+            () -> assertFalse(permissionExistsDescriptor)
+        );
+    }
+
     enum TestPermissionDescriptor implements PermissionDescriptor {
         PERM_A,
         PERM_B,
         PERM_C,
         PERM_NOT_USED_A,
-        PERM_NOT_USED_B;
+        PERM_NOT_USED_B,
+        PERM_ADMIN;
 
         @Override
         public long getId() {

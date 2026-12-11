@@ -20,4 +20,9 @@ public class OpalMethodSecurityExpressionTestService {
     public String requiresPermissionInBusinessUnit(String businessUnitId) {
         return "ok " + businessUnitId;
     }
+
+    @PreAuthorize("hasPermissionInAdminBusinessUnit('ADMIN_PERM')")
+    public String requiresPermissionInAdminBusinessUnit() {
+        return "ok";
+    }
 }

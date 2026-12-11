@@ -27,6 +27,7 @@ public class OpalJwtAuthenticationToken extends JwtAuthenticationToken {
     private final UserStateV2 userState;
     private final Set<String> permissionNames;
     private final Map<Short, Set<String>> businessUnitIdsToPermissionNames;
+    private final Set<Short> adminBusinessUnits;
 
     public OpalJwtAuthenticationToken(UserStateV2 userState, Domain domain, Jwt jwt,
                                       Collection<? extends GrantedAuthority> authorities, Object details) {
@@ -50,6 +51,11 @@ public class OpalJwtAuthenticationToken extends JwtAuthenticationToken {
                     .map(this::toPermissionNameString)
                     .collect(Collectors.toSet())
             ));
+
+        this.adminBusinessUnits = domainBusinessUnitUsers.getBusinessUnitUsers().stream()
+            .filter(BusinessUnitUser::isAdminBusinessUnit)
+            .map(BusinessUnitUser::getBusinessUnitId)
+            .collect(Collectors.toSet());
     }
 
     public String toPermissionNameString(PermissionDescriptor permissionDescriptor) {
@@ -103,7 +109,6 @@ public class OpalJwtAuthenticationToken extends JwtAuthenticationToken {
         return Arrays.stream(permissions).anyMatch(this::hasPermission);
     }
 
-
     public boolean hasPermissionInBusinessUnit(String permission, Short businessUnitId) {
         List<String> permissionsInBusinessUnit = businessUnitIdsToPermissionNames
             .getOrDefault(businessUnitId, Set.of())
@@ -114,6 +119,18 @@ public class OpalJwtAuthenticationToken extends JwtAuthenticationToken {
 
     public boolean hasPermissionInBusinessUnit(PermissionDescriptor permission, Short businessUnitId) {
         return hasPermissionInBusinessUnit(toPermissionNameString(permission), businessUnitId);
+    }
+
+    public boolean hasPermissionInAdminBusinessUnit(String permission) {
+        return this.adminBusinessUnits
+            .stream()
+            .anyMatch(abu -> hasPermissionInBusinessUnit(permission, abu));
+    }
+
+    public boolean hasPermissionInAdminBusinessUnit(PermissionDescriptor permission) {
+        return this.adminBusinessUnits
+            .stream()
+            .anyMatch(abu -> hasPermissionInBusinessUnit(permission, abu));
     }
 
     public boolean hasAtLeastOneOfPermissionInBusinessUnit(Short businessUnitId, PermissionDescriptor... permissions) {

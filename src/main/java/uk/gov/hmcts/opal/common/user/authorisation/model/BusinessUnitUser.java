@@ -77,7 +77,7 @@ public class BusinessUnitUser {
 
     public static class DeveloperBusinessUnitUser extends BusinessUnitUser {
         DeveloperBusinessUnitUser() {
-            super("", Short.MAX_VALUE, Collections.emptySet(), BusinessUnitType.AREA);
+            super("", Short.MAX_VALUE, Collections.emptySet(), BusinessUnitType.ACCOUNTING_DIVISION);
         }
 
         @Override

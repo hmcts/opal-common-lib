@@ -57,8 +57,6 @@ public class LegacyGatewayService implements GatewayService {
         }
 
         String rawXml = responseEntity.getBody();
-        log.info("extractResponse: Raw XML response: \n{}", rawXml);
-
         XmlUtil.validateXmlString(schemaFile, rawXml);
 
         try {

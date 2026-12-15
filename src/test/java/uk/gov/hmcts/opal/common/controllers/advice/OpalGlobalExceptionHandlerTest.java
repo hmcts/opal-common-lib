@@ -106,6 +106,16 @@ class OpalGlobalExceptionHandlerTest {
             new HttpMediaTypeNotAcceptableException("nope"));
         assertProblem(notAcceptable, HttpStatus.NOT_ACCEPTABLE, "Not Acceptable", "not-acceptable", false);
 
+        HttpInputMessage inputMessage = mock(HttpInputMessage.class);
+        assertProblem(handler.handleHttpMessageNotReadableException(new HttpMessageNotReadableException("bad",
+                                                                                                        inputMessage)),
+                      HttpStatus.BAD_REQUEST, "Bad Request", "message-not-readable", false);
+        assertProblem(handler.handleHttpMediaTypeNotSupportedException(new HttpMediaTypeNotSupportedException("bad")),
+                      HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "unsupported-media-type", false);
+    }
+
+    @Test
+    void handleMethodArgumentTypeMismatch_returnsNotAcceptableProblemDetail() throws Exception {
         Method method = OpalGlobalExceptionHandlerTest.class.getMethod("sampleMethod", Integer.class);
         MethodArgumentTypeMismatchException typeMismatch = new MethodArgumentTypeMismatchException(
             "x",
@@ -113,17 +123,12 @@ class OpalGlobalExceptionHandlerTest {
             "sample",
             new org.springframework.core.MethodParameter(method, 0),
             new NumberFormatException("bad"));
-        var rejectedParameter = handler.handleMethodArgumentTypeMismatchException(typeMismatch);
-        assertProblem(rejectedParameter, HttpStatus.BAD_REQUEST, "Bad Request", "type-mismatch", false);
+        ResponseEntity<ProblemDetail> rejectedParameter =
+            handler.handleMethodArgumentTypeMismatchException(typeMismatch);
+        assertProblem(rejectedParameter, HttpStatus.NOT_ACCEPTABLE, "Not Acceptable", "type-mismatch", false);
         assertEquals("Invalid value for parameter \"sample\"",
             rejectedParameter.getBody().getProperties().get("reason"));
-
-        HttpInputMessage inputMessage = mock(HttpInputMessage.class);
-        assertProblem(handler.handleHttpMessageNotReadableException(new HttpMessageNotReadableException("bad",
-                                                                                                        inputMessage)),
-                      HttpStatus.BAD_REQUEST, "Bad Request", "message-not-readable", false);
-        assertProblem(handler.handleHttpMediaTypeNotSupportedException(new HttpMediaTypeNotSupportedException("bad")),
-                      HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "unsupported-media-type", false);
+        assertEquals("Invalid parameter value format", rejectedParameter.getBody().getDetail());
     }
 
     @Test

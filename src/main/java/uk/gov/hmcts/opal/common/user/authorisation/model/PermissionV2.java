@@ -30,7 +30,6 @@ public enum PermissionV2 implements PermissionDescriptorV2 {
     VIEW_REPORTS("VIEW_REPORTS", "View Reports"),
     VIEW_INTERFACE_FILES("VIEW_INTERFACE_FILES", "View Interface Files"),
     CREATE_INTERFACE_FILES("CREATE_INTERFACE_FILES", "Create Interface Files"),
-    DRAFT_ACCOUNT_PERMISSIONS("DRAFT_ACCOUNT_PERMISSIONS", "Draft Account Permissions"),
     PROCESS_AND_ALLOCATE_PAYMENTS("PROCESS_AND_ALLOCATE_PAYMENTS", "Process and Allocate Payments"),
     ACCOUNT_MAINTENANCE_MINOR_CREDITOR("ACCOUNT_MAINTENANCE_MINOR_CREDITOR", "Account Maintenance Minor Creditor"),
     MANAGE_ALTERNATE_PAYMENT_REFERENCES("MANAGE_ALTERNATE_PAYMENT_REFERENCES", "Manage Alternate Payment References"),
@@ -40,6 +39,14 @@ public enum PermissionV2 implements PermissionDescriptorV2 {
     CREATE_MANAGE_DRAFT_CASEFILES("CREATE_MANAGE_DRAFT_CASEFILES", "Create and Manage Draft Casefiles"),
     CHECK_VALIDATE_DRAFT_CASEFILES("CHECK_VALIDATE_DRAFT_CASEFILES", "Check and validate draft Casefiles"),
     PUBLISH_FIXED_PENALTIES("PUBLISH_FIXED_PENALTIES", "Publish Fixed Penalties");
+
+
+    /**
+     * Convenience aggregate used by parts of the service that require both draft account permissions.
+     */
+    public static final PermissionV2[] DRAFT_ACCOUNT_PERMISSIONS = {
+        CREATE_MANAGE_DRAFT_ACCOUNTS, CHECK_VALIDATE_DRAFT_ACCOUNTS
+    };
 
     //  Properties:
     @JsonProperty("permission_code")

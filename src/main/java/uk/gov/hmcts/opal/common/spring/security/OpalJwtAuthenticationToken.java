@@ -128,9 +128,7 @@ public class OpalJwtAuthenticationToken extends JwtAuthenticationToken {
     }
 
     public boolean hasPermissionInAdminBusinessUnit(PermissionDescriptor permission) {
-        return this.adminBusinessUnits
-            .stream()
-            .anyMatch(abu -> hasPermissionInBusinessUnit(permission, abu));
+        return hasPermissionInAdminBusinessUnit(toPermissionNameString(permission));
     }
 
     public boolean hasAtLeastOneOfPermissionInBusinessUnit(Short businessUnitId, PermissionDescriptor... permissions) {

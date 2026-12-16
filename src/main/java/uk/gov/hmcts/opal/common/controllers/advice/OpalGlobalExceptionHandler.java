@@ -137,15 +137,15 @@ public class OpalGlobalExceptionHandler {
         MethodArgumentTypeMismatchException ex) {
 
         ProblemDetail problemDetail = createProblemDetail(
-            HttpStatus.BAD_REQUEST,
-            "Bad Request",
+            HttpStatus.NOT_ACCEPTABLE,
+            "Not Acceptable",
             "Invalid parameter value format",
             "type-mismatch",
             false,
             null
         );
         problemDetail.setProperty("reason", "Invalid value for parameter \"%s\"".formatted(ex.getName()));
-        return responseWithProblemDetail(HttpStatus.BAD_REQUEST, problemDetail);
+        return responseWithProblemDetail(HttpStatus.NOT_ACCEPTABLE, problemDetail);
     }
 
     @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)

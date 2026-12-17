@@ -41,6 +41,10 @@ public class OpalMethodSecurityExpressionRoot extends SecurityExpressionRoot<Met
         return getAuthToken().hasPermissionInBusinessUnit(permission, businessUnitId);
     }
 
+    public boolean hasPermissionInAdminBusinessUnit(String permission) {
+        return getAuthToken().hasPermissionInAdminBusinessUnit(permission);
+    }
+
     private OpalJwtAuthenticationToken getAuthToken() {
         var auth = getAuthentication();
 

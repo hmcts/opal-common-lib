@@ -6,6 +6,7 @@ import uk.gov.hmcts.opal.common.user.authorisation.client.dto.BusinessUnitUserDt
 import uk.gov.hmcts.opal.common.user.authorisation.client.dto.DomainDto;
 import uk.gov.hmcts.opal.common.user.authorisation.client.dto.PermissionDto;
 import uk.gov.hmcts.opal.common.user.authorisation.client.dto.UserStateV2Dto;
+import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitType;
 import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitUser;
 import uk.gov.hmcts.opal.common.user.authorisation.model.Domain;
 import uk.gov.hmcts.opal.common.user.authorisation.model.DomainBusinessUnitUsers;
@@ -139,6 +140,7 @@ class UserStateMapperTest {
             ),
             finesBusinessUnitUser.getPermissions()
         );
+        assertEquals(BusinessUnitType.AREA, finesBusinessUnitUser.getBusinessUnitType());
     }
 
     @Test
@@ -161,6 +163,7 @@ class UserStateMapperTest {
             Set.of(Permission.builder().permissionId(3L).permissionName("PERM_C").build()),
             confiscationBusinessUnitUser.getPermissions()
         );
+        assertEquals(BusinessUnitType.AREA, confiscationBusinessUnitUser.getBusinessUnitType());
     }
 
     @Test
@@ -171,12 +174,14 @@ class UserStateMapperTest {
                 new BusinessUnitUserDto(
                     "bu-user-101",
                     (short) 101,
-                    List.of(new PermissionDto(1L, "PERM_A"))
+                    List.of(new PermissionDto(1L, "PERM_A")),
+                    BusinessUnitType.ACCOUNTING_DIVISION
                 ),
                 new BusinessUnitUserDto(
                     "bu-user-202",
                     (short) 202,
-                    List.of(new PermissionDto(2L, "PERM_B"))
+                    List.of(new PermissionDto(2L, "PERM_B")),
+                    BusinessUnitType.ADMIN
                 )
             ))
             .build();
@@ -206,7 +211,9 @@ class UserStateMapperTest {
                 businessUnit101.getPermissions()),
             () -> assertEquals("bu-user-202", businessUnit202.getBusinessUnitUserId()),
             () -> assertEquals(Set.of(Permission.builder().permissionId(2L).permissionName("PERM_B").build()),
-                businessUnit202.getPermissions())
+                businessUnit202.getPermissions()),
+            () -> assertEquals(BusinessUnitType.ACCOUNTING_DIVISION, businessUnit101.getBusinessUnitType()),
+            () -> assertEquals(BusinessUnitType.ADMIN, businessUnit202.getBusinessUnitType())
         );
     }
 
@@ -219,7 +226,8 @@ class UserStateMapperTest {
             List.of(
                 new PermissionDto(1L, "PERM_A"),
                 new PermissionDto(2L, "PERM_B")
-            )
+            ),
+            BusinessUnitType.AREA
         );
 
         // Act
@@ -235,6 +243,7 @@ class UserStateMapperTest {
             ),
             mappedBusinessUnitUser.getPermissions()
         );
+        assertEquals(BusinessUnitType.AREA, mappedBusinessUnitUser.getBusinessUnitType());
     }
 
     @Test
@@ -299,7 +308,8 @@ class UserStateMapperTest {
                     List.of(
                         new PermissionDto(1L, "PERM_A"),
                         new PermissionDto(2L, "PERM_B")
-                    )
+                    ),
+                    BusinessUnitType.AREA
                 )
             ))
             .build();
@@ -309,7 +319,8 @@ class UserStateMapperTest {
                 new BusinessUnitUserDto(
                     "bu-user-303",
                     (short) 303,
-                    List.of(new PermissionDto(3L, "PERM_C"))
+                    List.of(new PermissionDto(3L, "PERM_C")),
+                    BusinessUnitType.AREA
                 )
             ))
             .build();

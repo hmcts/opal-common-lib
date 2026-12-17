@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import uk.gov.hmcts.opal.common.user.authorisation.model.BusinessUnitType;
 
 @Data
 @NoArgsConstructor
@@ -20,4 +21,7 @@ public class BusinessUnitUserDto {
 
     @JsonProperty("permissions")
     private List<PermissionDto> permissions;
+
+    @JsonProperty("business_unit_type")
+    private BusinessUnitType businessUnitType;
 }

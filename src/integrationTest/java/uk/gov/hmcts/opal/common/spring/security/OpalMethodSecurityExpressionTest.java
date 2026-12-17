@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static uk.gov.hmcts.opal.common.spring.security.OpalAuthenticationTestUtil.adminBusinessUnit;
 import static uk.gov.hmcts.opal.common.spring.security.OpalAuthenticationTestUtil.businessUnit;
 import static uk.gov.hmcts.opal.common.spring.security.OpalAuthenticationTestUtil.opalAuthentication;
 
@@ -30,6 +31,7 @@ class OpalMethodSecurityExpressionTest {
     private static final short OTHER_BUSINESS_UNIT_ID = 202;
     private static final short MISSING_BUSINESS_UNIT_ID = 303;
     private static final String TEST_PERMISSION = "TEST_PERM";
+    private static final String ADMIN_PERMISSION = "ADMIN_PERM";
 
     @Autowired
     private MockMvc mockMvc;
@@ -132,5 +134,37 @@ class OpalMethodSecurityExpressionTest {
         assertThat(exception)
             .hasRootCauseInstanceOf(IllegalStateException.class)
             .hasRootCauseMessage("Authentication object is not of type OpalJwtAuthenticationToken");
+    }
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_allowsWhenPermissionExists() throws Exception {
+        mockMvc.perform(get("/test/admin-business-unit")
+                .with(authentication(opalAuthentication(
+                    adminBusinessUnit(TARGET_BUSINESS_UNIT_ID, ADMIN_PERMISSION)
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(header().exists("operation_id"))
+            .andExpect(content().string("ok"));
+    }
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_deniesWhenPermissionMissing() throws Exception {
+        mockMvc.perform(get("/test/admin-business-unit")
+                .with(authentication(opalAuthentication(
+                    adminBusinessUnit(TARGET_BUSINESS_UNIT_ID, TEST_PERMISSION)
+                ))))
+            .andExpect(header().exists("operation_id"))
+            .andExpect(status().isForbidden());
+    }
+
+
+    @Test
+    void hasPermissionInAdminBusinessUnit_deniesWithNoAdminBU() throws Exception {
+        mockMvc.perform(get("/test/admin-business-unit")
+                .with(authentication(opalAuthentication(
+                    businessUnit(TARGET_BUSINESS_UNIT_ID)
+                ))))
+            .andExpect(header().exists("operation_id"))
+            .andExpect(status().isForbidden());
     }
 }

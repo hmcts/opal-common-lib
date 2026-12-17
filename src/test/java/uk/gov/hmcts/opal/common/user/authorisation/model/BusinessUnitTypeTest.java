@@ -58,7 +58,8 @@ class BusinessUnitTypeTest {
         return Stream.of(
             arguments("maps Accounting Division label", "Accounting Division",
                 BusinessUnitType.ACCOUNTING_DIVISION),
-            arguments("maps Area label", "Area", BusinessUnitType.AREA)
+            arguments("maps Area label", "Area", BusinessUnitType.AREA),
+            arguments("maps Admin label", "Admin", BusinessUnitType.ADMIN)
         );
     }
 }

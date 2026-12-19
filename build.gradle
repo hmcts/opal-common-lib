@@ -184,7 +184,7 @@ dependencies {
   implementation 'org.hibernate.validator:hibernate-validator:9.2.0.Final'    // CVE-2025-15104 false positive suppressed in owasp file
   compileOnly 'org.hibernate.orm:hibernate-core'
 
-  implementation 'com.microsoft.azure:applicationinsights-web:3.7.10'
+  implementation 'com.microsoft.azure:applicationinsights-web:3.7.11'
   implementation "org.mapstruct:mapstruct:${mapstructVersion}"
 
   runtimeOnly 'org.apache.tomcat.embed:tomcat-embed-el'

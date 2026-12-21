@@ -48,7 +48,6 @@ public class UserStateClientService {
             UserStateV2Dto userStateDto = userClient.getUserState(CURRENT_USER_ID);
             UserStateV2 userState = userStateMapper.toUserStateV2(userStateDto);
 
-            log.debug(":getUserState: Mapped UserState for userId 0: {}", userState);
             return Optional.of(userState);
 
         } catch (FeignException e) {
@@ -64,7 +63,8 @@ public class UserStateClientService {
     public Optional<UserStateV2> getUserStateByAuthenticationToken(Jwt jwt) {
 
         String tokenSubject = jwt.getClaim(JWTClaimNames.SUBJECT);
-        log.debug(":getUserStateByAuthenticationToken: Fetching user state for subject: {}", tokenSubject);
+
+        log.debug(":getUserStateByAuthenticationToken: Fetching user state");
 
         Optional<UserStateV2Dto> userStateV2Dto = getUserStateFromCache(jwt);
         if (userStateV2Dto.isPresent()) {
@@ -100,7 +100,7 @@ public class UserStateClientService {
         try {
             return Optional.of(objectMapper.readValue(cachedUserState, UserStateV2Dto.class));
         } catch (JacksonException e) {
-            log.warn(":getUserState: could not parse user state from cache: {}", tokenSubject);
+            log.warn(":getUserState: could not parse user state from cache");
             return Optional.empty();
         }
     }
@@ -113,16 +113,14 @@ public class UserStateClientService {
                 "Bearer " + jwt.getTokenValue()
             );
             if (userStateV2Dto == null) {
-                log.warn(":getUserStateFromUserService: Null response for subject: {}", tokenSubject);
+                log.warn(":getUserStateFromUserService: Null response");
             }
             return Optional.ofNullable(userStateV2Dto);
         } catch (FeignException e) {
             return handleUserServiceLookupException(
                 e,
-                String.format(":getUserStateFromUserService: User not found in User Service for subject: %s",
-                    tokenSubject),
-                String.format(":getUserStateFromUserService: User service endpoint is disabled for subject: %s",
-                    tokenSubject)
+                ":getUserStateFromUserService: User not found in User Service",
+                ":getUserStateFromUserService: User service endpoint is disabled"
             );
         }
     }
